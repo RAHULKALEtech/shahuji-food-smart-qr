@@ -1,7 +1,14 @@
 import { useEffect, useState } from 'react';
 import { io, Socket } from 'socket.io-client';
 import { db } from '../db/shahujiDb';
-import { AssistanceRequest, DiningTable, Order } from '../types/restaurant';
+import {
+  AssistanceRequest,
+  DiningTable,
+  MenuCategory,
+  MenuItem,
+  Order,
+  RestaurantSettings,
+} from '../types/restaurant';
 import { broadcastSyncEvent } from './realtimeSync';
 
 const API_BASE = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
@@ -23,10 +30,12 @@ function notifyState(next: BackendSyncState) {
 
 async function pullInitialBackendState(): Promise<void> {
   try {
-    const [ordersRes, assistRes, tablesRes] = await Promise.all([
+    const [ordersRes, assistRes, tablesRes, menuRes, settingsRes] = await Promise.all([
       fetch(apiUrl('/api/orders')),
       fetch(apiUrl('/api/assistance')),
       fetch(apiUrl('/api/tables')),
+      fetch(apiUrl('/api/menu')),
+      fetch(apiUrl('/api/settings')),
     ]);
 
     if (ordersRes.ok) {
@@ -47,6 +56,31 @@ async function pullInitialBackendState(): Promise<void> {
       const remoteTables = (await tablesRes.json()) as DiningTable[];
       if (Array.isArray(remoteTables) && remoteTables.length > 0) {
         await db.diningTables.bulkPut(remoteTables);
+      } else {
+        await pushTablesToBackend();
+      }
+    }
+
+    if (menuRes.ok) {
+      const remoteMenu = (await menuRes.json()) as {
+        categories?: MenuCategory[];
+        menuItems?: MenuItem[];
+      };
+      if (Array.isArray(remoteMenu?.categories) && remoteMenu.categories.length > 0) {
+        await db.categories.bulkPut(remoteMenu.categories);
+      }
+      if (Array.isArray(remoteMenu?.menuItems) && remoteMenu.menuItems.length > 0) {
+        await db.menuItems.bulkPut(remoteMenu.menuItems);
+      } else {
+        await pushMenuToBackend();
+      }
+    }
+
+    if (settingsRes.ok) {
+      const remoteSettings = (await settingsRes.json()) as RestaurantSettings | null;
+      if (remoteSettings?.id === 'primary') {
+        const local = await db.settings.get('primary');
+        await db.settings.put({ ...(local ?? {}), ...remoteSettings });
       }
     }
   } catch {
@@ -139,6 +173,27 @@ export async function initBackendSync(): Promise<void> {
       broadcastSyncEvent({ type: 'TABLES_UPDATED' });
     }
   });
+
+  socket.on(
+    'menu:synced',
+    async (payload: { categories?: MenuCategory[]; menuItems?: MenuItem[] }) => {
+      if (Array.isArray(payload?.categories) && payload.categories.length > 0) {
+        await db.categories.bulkPut(payload.categories);
+      }
+      if (Array.isArray(payload?.menuItems) && payload.menuItems.length > 0) {
+        await db.menuItems.bulkPut(payload.menuItems);
+      }
+      broadcastSyncEvent({ type: 'MENU_UPDATED' });
+    }
+  );
+
+  socket.on('settings:synced', async (remoteSettings: RestaurantSettings) => {
+    if (remoteSettings?.id === 'primary') {
+      const local = await db.settings.get('primary');
+      await db.settings.put({ ...(local ?? {}), ...remoteSettings });
+      broadcastSyncEvent({ type: 'MENU_UPDATED' });
+    }
+  });
 }
 
 export function useBackendSyncState(): BackendSyncState {
@@ -162,6 +217,36 @@ export async function pushTablesToBackend(): Promise<void> {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ tables }),
+    });
+  } catch {
+    // Offline / local prototype mode
+  }
+}
+
+export async function pushMenuToBackend(): Promise<void> {
+  try {
+    const [categories, menuItems] = await Promise.all([
+      db.categories.toArray(),
+      db.menuItems.toArray(),
+    ]);
+    await fetch(apiUrl('/api/menu/sync'), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ categories, menuItems }),
+    });
+  } catch {
+    // Offline / local prototype mode
+  }
+}
+
+export async function pushSettingsToBackend(): Promise<void> {
+  try {
+    const settings = await db.settings.get('primary');
+    if (!settings) return;
+    await fetch(apiUrl('/api/settings/sync'), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(settings),
     });
   } catch {
     // Offline / local prototype mode

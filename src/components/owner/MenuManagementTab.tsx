@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { db, saveImageBlob } from '../../db/shahujiDb';
 import { broadcastSyncEvent } from '../../services/realtimeSync';
+import { pushMenuToBackend } from '../../services/backendSync';
 import {
   MenuCategory,
   MenuItem,
@@ -196,6 +197,7 @@ export const MenuManagementTab: React.FC<MenuManagementTabProps> = ({
         updatedAt: now,
       };
       await db.menuItems.put(record);
+      pushMenuToBackend();
       broadcastSyncEvent({ type: 'MENU_UPDATED' });
       setShowItemModal(false);
     } catch (err) {
@@ -210,6 +212,7 @@ export const MenuManagementTab: React.FC<MenuManagementTabProps> = ({
       available: !item.available,
       updatedAt: Date.now(),
     });
+    pushMenuToBackend();
     broadcastSyncEvent({ type: 'MENU_UPDATED' });
   };
 
@@ -218,6 +221,7 @@ export const MenuManagementTab: React.FC<MenuManagementTabProps> = ({
       return;
     }
     await db.menuItems.delete(item.id);
+    pushMenuToBackend();
     broadcastSyncEvent({ type: 'MENU_UPDATED' });
   };
 
@@ -237,6 +241,7 @@ export const MenuManagementTab: React.FC<MenuManagementTabProps> = ({
       active: true,
     };
     await db.categories.put(newCat);
+    pushMenuToBackend();
     broadcastSyncEvent({ type: 'MENU_UPDATED' });
     setNewCatName('');
     setNewCatDesc('');

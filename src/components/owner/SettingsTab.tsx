@@ -3,6 +3,7 @@ import { CheckCircle2, ImagePlus, Lock, Save, ShieldCheck } from 'lucide-react';
 import { FIXED_WHATSAPP_NUMBER } from '../../data/shahujiMenuSeed';
 import { db, saveImageBlob } from '../../db/shahujiDb';
 import { broadcastSyncEvent } from '../../services/realtimeSync';
+import { pushSettingsToBackend } from '../../services/backendSync';
 import { RestaurantSettings } from '../../types/restaurant';
 import { BrandLogo } from '../common/BrandLogo';
 
@@ -77,6 +78,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ settings }) => {
     };
 
     await db.settings.put(updated);
+    pushSettingsToBackend();
     broadcastSyncEvent({ type: 'MENU_UPDATED' });
     setSavedNotice('Settings saved permanently to IndexedDB.');
   };

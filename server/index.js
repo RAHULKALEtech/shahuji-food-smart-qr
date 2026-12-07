@@ -20,7 +20,30 @@ const LOCAL_STORE_PATH = path.join(__dirname, 'local-store.json');
 
 const PORT = Number(process.env.PORT || 4000);
 const DATABASE_URL = process.env.DATABASE_URL;
-const pool = DATABASE_URL ? new Pool({ connectionString: DATABASE_URL }) : null;
+const isLocalPg =
+  !DATABASE_URL ||
+  DATABASE_URL.includes('localhost') ||
+  DATABASE_URL.includes('127.0.0.1');
+const pool = DATABASE_URL
+  ? new Pool({
+      connectionString: DATABASE_URL,
+      ssl: isLocalPg ? false : { rejectUnauthorized: false },
+    })
+  : null;
+
+async function ensurePgSchema() {
+  if (!pool) return;
+  try {
+    const schemaPath = path.join(__dirname, 'schema.sql');
+    if (fs.existsSync(schemaPath)) {
+      const sql = fs.readFileSync(schemaPath, 'utf8');
+      await pool.query(sql);
+      console.log('PostgreSQL schema verified.');
+    }
+  } catch (err) {
+    console.error('Failed to initialize PostgreSQL schema:', err.message);
+  }
+}
 
 // Self-hosted local JSON store fallback when PostgreSQL DATABASE_URL is not configured yet
 function readLocalStore() {
@@ -31,7 +54,14 @@ function readLocalStore() {
   } catch {
     // Fallback to clean store
   }
-  return { orders: [], assistanceRequests: [], tables: [], menuItems: [] };
+  return {
+    orders: [],
+    assistanceRequests: [],
+    tables: [],
+    categories: [],
+    menuItems: [],
+    settings: null,
+  };
 }
 
 function writeLocalStore(store) {
@@ -437,12 +467,187 @@ app.get('/api/tables', async (_req, res) => {
 
 app.put('/api/tables/sync', ownerNetworkGuard, async (req, res) => {
   const tables = Array.isArray(req.body?.tables) ? req.body.tables : [];
-  if (!pool) {
+  if (pool) {
+    for (const t of tables) {
+      await pool.query(
+        `INSERT INTO dining_tables (id, table_number, label, capacity, qr_token, active)
+         VALUES ($1,$2,$3,$4,$5,$6)
+         ON CONFLICT (id) DO UPDATE SET
+           table_number = EXCLUDED.table_number,
+           label = EXCLUDED.label,
+           capacity = EXCLUDED.capacity,
+           qr_token = EXCLUDED.qr_token,
+           active = EXCLUDED.active,
+           updated_at = NOW()`,
+        [t.id, t.tableNumber, t.label, t.capacity || 4, t.qrToken, Boolean(t.active)]
+      );
+    }
+  } else {
     localStore.tables = tables;
     writeLocalStore(localStore);
   }
   io.emit('tables:synced', tables);
   return res.json({ ok: true, count: tables.length });
+});
+
+// Sync Menu Categories & Items across devices
+app.get('/api/menu', async (_req, res) => {
+  if (pool) {
+    const [catsRes, itemsRes] = await Promise.all([
+      pool.query('SELECT * FROM menu_categories ORDER BY sort_order ASC'),
+      pool.query('SELECT * FROM menu_items'),
+    ]);
+    return res.json({
+      categories: catsRes.rows.map((c) => ({
+        id: c.id,
+        name: c.name,
+        slug: c.slug,
+        description: c.description,
+        sortOrder: c.sort_order,
+        active: c.active,
+      })),
+      menuItems: itemsRes.rows.map((m) => ({
+        id: m.id,
+        categoryId: m.category_id,
+        name: m.name,
+        description: m.description,
+        portions: m.portions,
+        dietary: m.dietary,
+        available: m.available,
+        prepTimeMinutes: m.prep_time_minutes,
+        offerTag: m.offer_tag || undefined,
+        discountPercent: m.discount_percent || 0,
+        popular: m.popular,
+        recommended: m.recommended,
+        updatedAt: new Date(m.updated_at).getTime(),
+      })),
+    });
+  }
+  return res.json({
+    categories: localStore.categories || [],
+    menuItems: localStore.menuItems || [],
+  });
+});
+
+app.put('/api/menu/sync', ownerNetworkGuard, async (req, res) => {
+  const categories = Array.isArray(req.body?.categories) ? req.body.categories : [];
+  const menuItems = Array.isArray(req.body?.menuItems) ? req.body.menuItems : [];
+
+  if (pool) {
+    for (const c of categories) {
+      await pool.query(
+        `INSERT INTO menu_categories (id, name, slug, description, sort_order, active)
+         VALUES ($1,$2,$3,$4,$5,$6)
+         ON CONFLICT (id) DO UPDATE SET
+           name = EXCLUDED.name,
+           slug = EXCLUDED.slug,
+           description = EXCLUDED.description,
+           sort_order = EXCLUDED.sort_order,
+           active = EXCLUDED.active`,
+        [c.id, c.name, c.slug, c.description || '', c.sortOrder || 0, Boolean(c.active)]
+      );
+    }
+    for (const m of menuItems) {
+      await pool.query(
+        `INSERT INTO menu_items (
+          id, category_id, name, description, portions, dietary, available,
+          prep_time_minutes, offer_tag, discount_percent, popular, recommended
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+        ON CONFLICT (id) DO UPDATE SET
+          category_id = EXCLUDED.category_id,
+          name = EXCLUDED.name,
+          description = EXCLUDED.description,
+          portions = EXCLUDED.portions,
+          dietary = EXCLUDED.dietary,
+          available = EXCLUDED.available,
+          prep_time_minutes = EXCLUDED.prep_time_minutes,
+          offer_tag = EXCLUDED.offer_tag,
+          discount_percent = EXCLUDED.discount_percent,
+          popular = EXCLUDED.popular,
+          recommended = EXCLUDED.recommended,
+          updated_at = NOW()`,
+        [
+          m.id,
+          m.categoryId,
+          m.name,
+          m.description || '',
+          JSON.stringify(m.portions || []),
+          m.dietary || 'veg',
+          Boolean(m.available),
+          m.prepTimeMinutes || 12,
+          m.offerTag || null,
+          m.discountPercent || 0,
+          Boolean(m.popular),
+          Boolean(m.recommended),
+        ]
+      );
+    }
+  } else {
+    localStore.categories = categories;
+    localStore.menuItems = menuItems;
+    writeLocalStore(localStore);
+  }
+  io.emit('menu:synced', { categories, menuItems });
+  return res.json({ ok: true, count: menuItems.length });
+});
+
+// Sync Restaurant Settings across devices
+app.get('/api/settings', async (_req, res) => {
+  if (pool) {
+    const r = await pool.query("SELECT * FROM restaurant_settings WHERE id = 'primary' LIMIT 1");
+    if (!r.rows.length) return res.json(null);
+    const s = r.rows[0];
+    return res.json({
+      id: 'primary',
+      restaurantId: s.restaurant_id,
+      name: s.name,
+      tagline: s.tagline,
+      address: s.address,
+      contactPhone: s.contact_phone,
+      fixedWhatsAppNumber: FIXED_WHATSAPP_RECIPIENT,
+      taxPercent: Number(s.tax_percent),
+      taxLabel: s.tax_label,
+      currencySymbol: '₹',
+      updatedAt: new Date(s.updated_at).getTime(),
+    });
+  }
+  return res.json(localStore.settings || null);
+});
+
+app.put('/api/settings/sync', ownerNetworkGuard, async (req, res) => {
+  const s = req.body;
+  if (!s) return res.status(400).json({ error: 'Invalid settings payload.' });
+  const clean = { ...s, id: 'primary', fixedWhatsAppNumber: FIXED_WHATSAPP_RECIPIENT };
+  if (pool) {
+    await pool.query(
+      `INSERT INTO restaurant_settings (
+        id, restaurant_id, name, tagline, address, contact_phone, fixed_whatsapp_number, tax_percent, tax_label, currency_symbol
+      ) VALUES ('primary',$1,$2,$3,$4,$5,$6,$7,$8,'₹')
+      ON CONFLICT (id) DO UPDATE SET
+        name = EXCLUDED.name,
+        tagline = EXCLUDED.tagline,
+        address = EXCLUDED.address,
+        contact_phone = EXCLUDED.contact_phone,
+        tax_percent = EXCLUDED.tax_percent,
+        tax_label = EXCLUDED.tax_label,
+        updated_at = NOW()`,
+      [
+        clean.restaurantId || 'SHAHUJI_FOOD_JSR',
+        clean.name || 'SHAHUJI FOOD',
+        clean.tagline || '',
+        clean.address || '',
+        clean.contactPhone || '',
+        FIXED_WHATSAPP_RECIPIENT,
+        clean.taxPercent || 0,
+        clean.taxLabel || 'GST',
+      ]
+    );
+  } else {
+    localStore.settings = clean;
+    writeLocalStore(localStore);
+  }
+  io.emit('settings:synced', clean);
+  return res.json({ ok: true });
 });
 
 app.get('/api/tables/validate/:qrToken', async (req, res) => {
@@ -535,7 +740,9 @@ io.on('connection', (socket) => {
   socket.emit('connected', { restaurant: 'SHAHUJI FOOD' });
 });
 
-server.listen(PORT, '0.0.0.0', () => {
-  console.log(`SHAHUJI FOOD self-hosted server listening on http://0.0.0.0:${PORT}`);
-  console.log(`Fixed WhatsApp recipient: ${FIXED_WHATSAPP_RECIPIENT}`);
+ensurePgSchema().finally(() => {
+  server.listen(PORT, '0.0.0.0', () => {
+    console.log(`SHAHUJI FOOD self-hosted server listening on http://0.0.0.0:${PORT}`);
+    console.log(`Fixed WhatsApp recipient: ${FIXED_WHATSAPP_RECIPIENT}`);
+  });
 });
