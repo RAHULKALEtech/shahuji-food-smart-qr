@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
+  MessageCircle,
   Minus,
   Plus,
   Receipt,
@@ -11,6 +12,10 @@ import {
 } from 'lucide-react';
 import { CartItem, DiningTable, Order, RestaurantSettings } from '../../types/restaurant';
 import { validateAndPlaceOrder } from '../../services/orderService';
+import {
+  buildOrderWhatsAppUrl,
+  checkBackendWhatsAppActive,
+} from '../../services/whatsappFormatter';
 import { DietaryBadge } from './FoodItemCard';
 
 interface CartDrawerProps {
@@ -23,7 +28,7 @@ interface CartDrawerProps {
   onUpdateQty: (cartKey: string, delta: number) => void;
   onRemoveItem: (cartKey: string) => void;
   onClearCart: () => void;
-  onOrderPlaced: (order: Order) => void;
+  onOrderPlaced: (order: Order, directWhatsAppUrl?: string) => void;
   onRequestTableConfirm: () => void;
 }
 
@@ -43,10 +48,16 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   const [notes, setNotes] = useState('');
   const [reviewingSummary, setReviewingSummary] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [cloudApiActive, setCloudApiActive] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [idempotencyKey, setIdempotencyKey] = useState<string>(() =>
     `ord-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
   );
+
+  React.useEffect(() => {
+    if (!open) return;
+    checkBackendWhatsAppActive().then(setCloudApiActive);
+  }, [open]);
 
   const bill = useMemo(() => {
     let subtotal = 0;
@@ -78,6 +89,10 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     setError(null);
     setSubmitting(true);
 
+    // Open a tab synchronously inside the tap gesture so WhatsApp launches directly
+    // when Cloud API is not active on a backend server.
+    const waWindow = !cloudApiActive ? window.open('', '_blank') : null;
+
     try {
       const result = await validateAndPlaceOrder({
         qrToken: activeTable.qrToken,
@@ -85,12 +100,23 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
         notes,
         idempotencyKey,
       });
+      const waUrl = buildOrderWhatsAppUrl(result.order);
+      if (result.notification.status === 'sent') {
+        waWindow?.close();
+      } else if (waWindow && !waWindow.closed) {
+        waWindow.location.href = waUrl;
+      }
+
       onClearCart();
       setNotes('');
       setReviewingSummary(false);
       setIdempotencyKey(`ord-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
-      onOrderPlaced(result.order);
+      onOrderPlaced(
+        result.order,
+        result.notification.status === 'sent' ? undefined : waUrl
+      );
     } catch (err) {
+      waWindow?.close();
       setError(err instanceof Error ? err.message : 'Unable to place order. Please try again.');
     } finally {
       setSubmitting(false);

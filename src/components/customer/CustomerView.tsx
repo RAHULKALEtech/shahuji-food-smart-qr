@@ -7,7 +7,6 @@ import {
   CheckCircle2,
   ChefHat,
   Clock,
-  LayoutDashboard,
   MapPin,
   MessageCircle,
   Phone,
@@ -35,7 +34,6 @@ import { OrderStatusModal } from './OrderStatusModal';
 
 interface CustomerViewProps {
   qrTokenFromUrl: string | null;
-  onSwitchToOwner: () => void;
   onSelectQrToken: (qrToken: string) => void;
 }
 
@@ -44,7 +42,6 @@ const CONFIRMED_QR_STORAGE_KEY = 'shahuji_confirmed_qr_v1';
 
 export const CustomerView: React.FC<CustomerViewProps> = ({
   qrTokenFromUrl,
-  onSwitchToOwner,
   onSelectQrToken,
 }) => {
   const settings =
@@ -108,6 +105,7 @@ export const CustomerView: React.FC<CustomerViewProps> = ({
   const [assistanceOpen, setAssistanceOpen] = useState(false);
   const [ordersOpen, setOrdersOpen] = useState(false);
   const [highlightedOrderId, setHighlightedOrderId] = useState<string | null>(null);
+  const [lastOrderWaUrl, setLastOrderWaUrl] = useState<string | null>(null);
   const [showQrPickerModal, setShowQrPickerModal] = useState(false);
 
   const activeTableOrdersCount = useLiveQuery(
@@ -413,16 +411,6 @@ export const CustomerView: React.FC<CustomerViewProps> = ({
                 </span>
               )}
             </button>
-
-            <button
-              type="button"
-              onClick={onSwitchToOwner}
-              title="Open Owner Dashboard"
-              className="px-2.5 sm:px-3 py-2 rounded-xl border border-forest-500/70 hover:bg-forest-700 text-xs font-semibold flex items-center gap-1.5 transition-colors"
-            >
-              <LayoutDashboard className="w-4 h-4" />
-              <span className="hidden lg:inline">Owner Dashboard</span>
-            </button>
           </div>
         </div>
       </header>
@@ -493,13 +481,15 @@ export const CustomerView: React.FC<CustomerViewProps> = ({
                     >
                       Need Assistance?
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => setShowQrPickerModal(true)}
-                      className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold"
-                    >
-                      Switch
-                    </button>
+                    {!qrTokenFromUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setShowQrPickerModal(true)}
+                        className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold"
+                      >
+                        Switch
+                      </button>
+                    )}
                   </div>
                 </div>
               ) : (
@@ -869,9 +859,10 @@ export const CustomerView: React.FC<CustomerViewProps> = ({
         onUpdateQty={handleUpdateQty}
         onRemoveItem={handleRemoveCartItem}
         onClearCart={() => setCartItems([])}
-        onOrderPlaced={(order) => {
+        onOrderPlaced={(order, directWhatsAppUrl) => {
           setCartOpen(false);
           setHighlightedOrderId(order.id);
+          setLastOrderWaUrl(directWhatsAppUrl ?? null);
           setOrdersOpen(true);
         }}
         onRequestTableConfirm={() => {
@@ -897,6 +888,7 @@ export const CustomerView: React.FC<CustomerViewProps> = ({
         activeTable={matchedTable}
         currencySymbol={settings.currencySymbol}
         highlightedOrderId={highlightedOrderId}
+        directWhatsAppUrl={lastOrderWaUrl}
       />
     </div>
   );

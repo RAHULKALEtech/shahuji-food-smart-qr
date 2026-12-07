@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ensureDatabaseSeeded } from './db/shahujiDb';
 import { CustomerView } from './components/customer/CustomerView';
 import { OwnerDashboard } from './components/owner/OwnerDashboard';
+import { OwnerPasswordGate } from './components/owner/OwnerPasswordGate';
 import { BrandLogo } from './components/common/BrandLogo';
 
 function parseRouteFromLocation(): {
@@ -46,15 +47,6 @@ export function App() {
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
-  const navigateToOwner = () => {
-    const url = new URL(window.location.href);
-    url.pathname = '/owner';
-    url.searchParams.delete('qr');
-    url.searchParams.delete('view');
-    window.history.pushState({}, '', url.toString());
-    setRoute({ interfaceMode: 'owner', qrToken: null });
-  };
-
   const navigateToCustomer = (qrToken?: string) => {
     const url = new URL(window.location.href);
     url.pathname = '/';
@@ -97,17 +89,21 @@ export function App() {
 
   if (route.interfaceMode === 'owner') {
     return (
-      <OwnerDashboard
-        onSwitchToCustomer={() => navigateToCustomer()}
-        onSimulateScanQr={(qrToken) => navigateToCustomer(qrToken)}
-      />
+      <OwnerPasswordGate onBackToMenu={() => navigateToCustomer()}>
+        {(lockDashboard) => (
+          <OwnerDashboard
+            onSwitchToCustomer={() => navigateToCustomer()}
+            onSimulateScanQr={(qrToken) => navigateToCustomer(qrToken)}
+            onLockDashboard={lockDashboard}
+          />
+        )}
+      </OwnerPasswordGate>
     );
   }
 
   return (
     <CustomerView
       qrTokenFromUrl={route.qrToken}
-      onSwitchToOwner={navigateToOwner}
       onSelectQrToken={(qrToken) => navigateToCustomer(qrToken || undefined)}
     />
   );

@@ -274,7 +274,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ settings }) => {
       <div className="bg-amber-50 rounded-2xl p-4 border border-amber-200 text-xs text-amber-950 flex items-start gap-2.5">
         <ShieldCheck className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
         <div>
-          <strong>Prototype Direct-Access Security Note:</strong> This dashboard opens directly without an owner login screen as specified for private/local prototype usage. When deploying publicly, restrict access to the owner dashboard route and admin endpoints via private LAN/VPN, IP allowlisting, or reverse-proxy network rules without adding an in-app login screen.
+          <strong>Owner Access Note:</strong> Customers on the QR menu have zero visibility or access to the Owner Dashboard. Only the <code className="bg-white/70 px-1 rounded">/owner</code> route accesses this dashboard and is protected by the owner password (configure <code className="bg-white/70 px-1 rounded">VITE_OWNER_PASSWORD</code> or network allowlisting in production).
         </div>
       </div>
 

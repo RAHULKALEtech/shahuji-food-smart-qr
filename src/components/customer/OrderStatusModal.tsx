@@ -1,5 +1,5 @@
 import React from 'react';
-import { CheckCircle2, ChefHat, Clock, PackageCheck, Utensils, X, XCircle } from 'lucide-react';
+import { CheckCircle2, ChefHat, Clock, ExternalLink, MessageCircle, PackageCheck, Utensils, X, XCircle } from 'lucide-react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../../db/shahujiDb';
 import { DiningTable, Order, OrderStatus } from '../../types/restaurant';
@@ -10,6 +10,7 @@ interface OrderStatusModalProps {
   activeTable: DiningTable | null;
   currencySymbol: string;
   highlightedOrderId?: string | null;
+  directWhatsAppUrl?: string | null;
 }
 
 const STATUS_STEPS: OrderStatus[] = ['Pending', 'Accepted', 'Preparing', 'Ready', 'Served'];
@@ -36,6 +37,7 @@ export const OrderStatusModal: React.FC<OrderStatusModalProps> = ({
   activeTable,
   currencySymbol,
   highlightedOrderId,
+  directWhatsAppUrl,
 }) => {
   const orders = useLiveQuery(
     async () => {
@@ -74,16 +76,32 @@ export const OrderStatusModal: React.FC<OrderStatusModalProps> = ({
 
         <div className="p-4 sm:p-5 overflow-y-auto space-y-4">
           {highlightedOrderId && (
-            <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-start gap-3">
-              <CheckCircle2 className="w-6 h-6 text-emerald-700 shrink-0 mt-0.5" />
-              <div>
-                <h3 className="font-bold text-emerald-950 text-sm">
-                  Order {highlightedOrderId} Placed Successfully!
-                </h3>
-                <p className="text-xs text-emerald-800 mt-0.5">
-                  Your order has been sent to the SHAHUJI FOOD dashboard and queued for WhatsApp notification (+91 99605 09135).
-                </p>
+            <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-3">
+              <div className="flex items-start gap-3">
+                <CheckCircle2 className="w-6 h-6 text-emerald-700 shrink-0 mt-0.5" />
+                <div>
+                  <h3 className="font-bold text-emerald-950 text-sm">
+                    Order {highlightedOrderId} Placed Successfully!
+                  </h3>
+                  <p className="text-xs text-emerald-800 mt-0.5">
+                    {directWhatsAppUrl
+                      ? 'WhatsApp has been opened with your order details. Tap Send inside WhatsApp to deliver directly to SHAHUJI FOOD (+91 99605 09135).'
+                      : 'Your order has been sent to the SHAHUJI FOOD dashboard and delivered to WhatsApp (+91 99605 09135).'}
+                  </p>
+                </div>
               </div>
+              {directWhatsAppUrl && (
+                <a
+                  href={directWhatsAppUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full py-3 px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-sm transition-colors"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  Send Order on WhatsApp (+91 99605 09135)
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              )}
             </div>
           )}
 

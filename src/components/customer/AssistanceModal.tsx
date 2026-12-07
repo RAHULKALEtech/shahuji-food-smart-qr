@@ -1,9 +1,11 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   BellRing,
   CheckCircle2,
   Droplets,
+  ExternalLink,
   HelpCircle,
+  MessageCircle,
   ReceiptText,
   Utensils,
   UtensilsCrossed,
@@ -12,6 +14,10 @@ import {
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../../db/shahujiDb';
 import { submitAssistanceRequest } from '../../services/orderService';
+import {
+  buildAssistanceWhatsAppUrl,
+  checkBackendWhatsAppActive,
+} from '../../services/whatsappFormatter';
 import { AssistanceType, DiningTable } from '../../types/restaurant';
 
 interface AssistanceModalProps {
@@ -46,7 +52,17 @@ export const AssistanceModal: React.FC<AssistanceModalProps> = ({
   const [selectedType, setSelectedType] = useState<AssistanceType | null>(null);
   const [note, setNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [cloudApiActive, setCloudApiActive] = useState(false);
+  const [feedback, setFeedback] = useState<{
+    ok: boolean;
+    text: string;
+    waUrl?: string;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    checkBackendWhatsAppActive().then(setCloudApiActive);
+  }, [open]);
 
   const tableRequests = useLiveQuery(
     async () => {
@@ -72,21 +88,31 @@ export const AssistanceModal: React.FC<AssistanceModalProps> = ({
 
     setSubmitting(true);
     setFeedback(null);
+    const waWindow = !cloudApiActive ? window.open('', '_blank') : null;
     try {
       const res = await submitAssistanceRequest({
         qrToken: activeTable.qrToken,
         requestType: selectedType,
         note,
       });
+      const waUrl = buildAssistanceWhatsAppUrl(res.request);
+      if (res.notification.status === 'sent') {
+        waWindow?.close();
+      } else if (waWindow && !waWindow.closed) {
+        waWindow.location.href = waUrl;
+      }
+
       setFeedback({
         ok: true,
         text: res.deduplicated
           ? `Your "${selectedType}" request (${res.request.id}) is already active and with our team.`
           : `Request ${res.request.id} (${selectedType}) sent to SHAHUJI FOOD for Table No. ${activeTable.tableNumber}!`,
+        waUrl: res.notification.status === 'sent' ? undefined : waUrl,
       });
       setSelectedType(null);
       setNote('');
     } catch (err) {
+      waWindow?.close();
       setFeedback({
         ok: false,
         text: err instanceof Error ? err.message : 'Unable to send assistance request.',
@@ -122,14 +148,28 @@ export const AssistanceModal: React.FC<AssistanceModalProps> = ({
         <div className="p-5 overflow-y-auto space-y-4">
           {feedback && (
             <div
-              className={`p-3.5 rounded-xl text-sm flex items-start gap-2.5 border ${
+              className={`p-3.5 rounded-xl text-sm space-y-2.5 border ${
                 feedback.ok
                   ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
                   : 'bg-red-50 border-red-200 text-red-800'
               }`}
             >
-              <CheckCircle2 className="w-5 h-5 shrink-0 mt-0.5" />
-              <span>{feedback.text}</span>
+              <div className="flex items-start gap-2.5">
+                <CheckCircle2 className="w-5 h-5 shrink-0 mt-0.5" />
+                <span>{feedback.text}</span>
+              </div>
+              {feedback.waUrl && (
+                <a
+                  href={feedback.waUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full py-2.5 px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs flex items-center justify-center gap-1.5"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  Send Request on WhatsApp (+91 99605 09135)
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              )}
             </div>
           )}
 

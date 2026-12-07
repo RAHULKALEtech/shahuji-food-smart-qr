@@ -8,6 +8,7 @@ import {
   ExternalLink,
   History,
   LayoutDashboard,
+  Lock,
   Menu,
   MessageCircle,
   QrCode,
@@ -34,6 +35,7 @@ import { BackupRestoreTab } from './BackupRestoreTab';
 interface OwnerDashboardProps {
   onSwitchToCustomer: () => void;
   onSimulateScanQr: (qrToken: string) => void;
+  onLockDashboard: () => void;
 }
 
 export type OwnerTabId =
@@ -52,6 +54,7 @@ export type OwnerTabId =
 export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
   onSwitchToCustomer,
   onSimulateScanQr,
+  onLockDashboard,
 }) => {
   const [activeTab, setActiveTab] = useState<OwnerTabId>('overview');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -174,7 +177,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
         })}
       </nav>
 
-      <div className="p-3 border-t border-forest-800">
+      <div className="p-3 border-t border-forest-800 space-y-2">
         <button
           type="button"
           onClick={onSwitchToCustomer}
@@ -182,6 +185,14 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
         >
           <ExternalLink className="w-4 h-4 text-gold" />
           Open Customer Menu
+        </button>
+        <button
+          type="button"
+          onClick={onLockDashboard}
+          className="w-full py-2 px-3 rounded-xl border border-forest-700 hover:bg-forest-800 text-forest-200 text-xs font-semibold flex items-center justify-center gap-2 transition-colors"
+        >
+          <Lock className="w-3.5 h-3.5" />
+          Lock Owner Dashboard
         </button>
       </div>
     </div>
@@ -241,6 +252,15 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                 {liveOrdersCount} Live Order{liveOrdersCount > 1 ? 's' : ''}
               </button>
             )}
+            <button
+              type="button"
+              onClick={onLockDashboard}
+              title="Lock Owner Dashboard"
+              className="px-3 py-1.5 rounded-xl border border-forest-200 text-forest-800 hover:bg-forest-50 text-xs font-bold inline-flex items-center gap-1.5"
+            >
+              <Lock className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Lock</span>
+            </button>
             <button
               type="button"
               onClick={onSwitchToCustomer}

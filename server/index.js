@@ -71,6 +71,9 @@ app.get('/api/health', async (_req, res) => {
     service: 'SHAHUJI FOOD Self-Hosted API',
     database: dbConnected ? 'postgresql_connected' : 'not_configured',
     fixedWhatsAppRecipient: FIXED_WHATSAPP_RECIPIENT,
+    whatsappConfigured: Boolean(
+      process.env.WHATSAPP_ACCESS_TOKEN && process.env.WHATSAPP_PHONE_NUMBER_ID
+    ),
   });
 });
 

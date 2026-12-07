@@ -70,6 +70,28 @@ export function buildManualWhatsAppClickToChatUrl(prefillMessage: string): strin
   return `https://wa.me/${digits}?text=${encodeURIComponent(prefillMessage)}`;
 }
 
+export function buildOrderWhatsAppUrl(order: Order): string {
+  return buildManualWhatsAppClickToChatUrl(formatOrderWhatsAppMessage(order));
+}
+
+export function buildAssistanceWhatsAppUrl(req: AssistanceRequest): string {
+  return buildManualWhatsAppClickToChatUrl(formatAssistanceWhatsAppMessage(req));
+}
+
+export async function checkBackendWhatsAppActive(): Promise<boolean> {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 1500);
+    const res = await fetch('/api/health', { signal: controller.signal });
+    clearTimeout(timer);
+    if (!res.ok) return false;
+    const data = await res.json().catch(() => ({}));
+    return Boolean(data.whatsappConfigured);
+  } catch {
+    return false;
+  }
+}
+
 async function dispatchToBackendWhatsApp(payload: {
   eventType: 'order' | 'assistance';
   referenceId: string;
