@@ -1,6 +1,9 @@
 import 'dotenv/config';
 import express from 'express';
 import http from 'http';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import cors from 'cors';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
@@ -12,37 +15,90 @@ import {
 } from './whatsappService.js';
 
 const { Pool } = pg;
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const LOCAL_STORE_PATH = path.join(__dirname, 'local-store.json');
 
 const PORT = Number(process.env.PORT || 4000);
 const DATABASE_URL = process.env.DATABASE_URL;
+const pool = DATABASE_URL ? new Pool({ connectionString: DATABASE_URL }) : null;
 
-const pool = DATABASE_URL
-  ? new Pool({ connectionString: DATABASE_URL })
-  : null;
+// Self-hosted local JSON store fallback when PostgreSQL DATABASE_URL is not configured yet
+function readLocalStore() {
+  try {
+    if (fs.existsSync(LOCAL_STORE_PATH)) {
+      return JSON.parse(fs.readFileSync(LOCAL_STORE_PATH, 'utf8'));
+    }
+  } catch {
+    // Fallback to clean store
+  }
+  return { orders: [], assistanceRequests: [], tables: [], menuItems: [] };
+}
+
+function writeLocalStore(store) {
+  try {
+    fs.writeFileSync(LOCAL_STORE_PATH, JSON.stringify(store, null, 2));
+  } catch {
+    // Ignore disk write issues
+  }
+}
+
+const localStore = readLocalStore();
+
+function mapPgOrder(row) {
+  return {
+    id: row.id,
+    restaurantId: row.restaurant_id,
+    tableId: row.table_id,
+    tableNumber: row.table_number,
+    qrToken: row.qr_token,
+    items: row.items,
+    subtotal: Number(row.subtotal),
+    taxAmount: Number(row.tax_amount),
+    discountAmount: Number(row.discount_amount),
+    finalAmount: Number(row.final_amount),
+    status: row.status,
+    notes: row.notes || undefined,
+    idempotencyKey: row.idempotency_key,
+    createdAt: new Date(row.created_at).getTime(),
+    updatedAt: new Date(row.updated_at).getTime(),
+  };
+}
+
+function mapPgAssistance(row) {
+  return {
+    id: row.id,
+    restaurantId: row.restaurant_id,
+    tableId: row.table_id,
+    tableNumber: row.table_number,
+    requestType: row.request_type,
+    status: row.status,
+    note: row.note || undefined,
+    createdAt: new Date(row.created_at).getTime(),
+    updatedAt: new Date(row.updated_at).getTime(),
+  };
+}
 
 const app = express();
 const server = http.createServer(app);
 const io = new SocketIOServer(server, {
   cors: {
     origin: process.env.CORS_ORIGIN || '*',
-    methods: ['GET', 'POST', 'PATCH', 'DELETE'],
+    methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE'],
   },
 });
 
-app.use(helmet());
+app.use(helmet({ contentSecurityPolicy: false }));
 app.use(cors({ origin: process.env.CORS_ORIGIN || '*' }));
 app.use(express.json({ limit: '6mb' }));
 
-// Rate limit public ordering & assistance routes against abuse
 const publicOrderLimiter = rateLimit({
   windowMs: 60 * 1000,
-  max: 30,
+  max: 60,
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many requests from this device. Please wait a moment.' },
 });
 
-// Optional network-level restriction for owner routes (no login screen required)
 function ownerNetworkGuard(req, res, next) {
   const allowed = process.env.OWNER_ALLOWED_IPS;
   if (!allowed) return next();
@@ -69,7 +125,7 @@ app.get('/api/health', async (_req, res) => {
   res.json({
     ok: true,
     service: 'SHAHUJI FOOD Self-Hosted API',
-    database: dbConnected ? 'postgresql_connected' : 'not_configured',
+    database: dbConnected ? 'postgresql_connected' : 'self_hosted_local_store',
     fixedWhatsAppRecipient: FIXED_WHATSAPP_RECIPIENT,
     whatsappConfigured: Boolean(
       process.env.WHATSAPP_ACCESS_TOKEN && process.env.WHATSAPP_PHONE_NUMBER_ID
@@ -77,27 +133,22 @@ app.get('/api/health', async (_req, res) => {
   });
 });
 
-// Validate QR table identifier
-app.get('/api/tables/validate/:qrToken', async (req, res) => {
-  if (!pool) {
-    return res.status(503).json({ error: 'PostgreSQL DATABASE_URL not configured.' });
+// Sync Orders (Owner & Customer Table Status)
+app.get('/api/orders', async (req, res) => {
+  const { tableId } = req.query;
+  if (pool) {
+    const query = tableId
+      ? 'SELECT * FROM orders WHERE table_id = $1 ORDER BY created_at DESC LIMIT 200'
+      : 'SELECT * FROM orders ORDER BY created_at DESC LIMIT 500';
+    const result = await pool.query(query, tableId ? [String(tableId)] : []);
+    return res.json(result.rows.map(mapPgOrder));
   }
-  const { qrToken } = req.params;
-  const result = await pool.query(
-    'SELECT id, table_number, label, capacity, qr_token, active FROM dining_tables WHERE qr_token = $1 LIMIT 1',
-    [qrToken]
-  );
-  if (!result.rows.length) {
-    return res.status(404).json({ error: 'Invalid table QR identifier.' });
-  }
-  const table = result.rows[0];
-  if (!table.active) {
-    return res.status(403).json({ error: `Table ${table.table_number} is currently inactive.` });
-  }
-  return res.json(table);
+  const rows = tableId
+    ? localStore.orders.filter((o) => o.tableId === String(tableId))
+    : localStore.orders;
+  return res.json(rows);
 });
 
-// Place order with server-side menu price & availability validation
 app.post('/api/orders', publicOrderLimiter, async (req, res) => {
   const payload = req.body;
   if (!payload || !payload.qrToken || !Array.isArray(payload.items) || !payload.items.length) {
@@ -105,16 +156,29 @@ app.post('/api/orders', publicOrderLimiter, async (req, res) => {
   }
 
   if (!pool) {
-    // Allow frontend prototype to relay Socket.IO / WhatsApp when Postgres isn't started yet
-    io.emit('order:created', payload);
-    return res.status(201).json({ order: payload, storage: 'relay_only' });
+    const dup = localStore.orders.find(
+      (o) => o.idempotencyKey && o.idempotencyKey === payload.idempotencyKey
+    );
+    if (dup) {
+      return res.status(200).json({ order: dup, deduplicated: true });
+    }
+    const orderRecord = {
+      ...payload,
+      id: payload.id || `SD${1001 + localStore.orders.length}`,
+      status: payload.status || 'Pending',
+      createdAt: payload.createdAt || Date.now(),
+      updatedAt: payload.updatedAt || Date.now(),
+    };
+    localStore.orders.unshift(orderRecord);
+    writeLocalStore(localStore);
+    io.emit('order:created', orderRecord);
+    return res.status(201).json({ order: orderRecord, storage: 'self_hosted_local_store' });
   }
 
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
 
-    // Duplicate prevention
     if (payload.idempotencyKey) {
       const existing = await client.query(
         'SELECT * FROM orders WHERE idempotency_key = $1 LIMIT 1',
@@ -122,7 +186,7 @@ app.post('/api/orders', publicOrderLimiter, async (req, res) => {
       );
       if (existing.rows.length) {
         await client.query('COMMIT');
-        return res.status(200).json({ order: existing.rows[0], deduplicated: true });
+        return res.status(200).json({ order: mapPgOrder(existing.rows[0]), deduplicated: true });
       }
     }
 
@@ -143,7 +207,10 @@ app.post('/api/orders', publicOrderLimiter, async (req, res) => {
     const settingsRes = await client.query(
       "SELECT * FROM restaurant_settings WHERE id = 'primary' LIMIT 1"
     );
-    const settings = settingsRes.rows[0] || { restaurant_id: 'SHAHUJI_FOOD_JSR', tax_percent: 0 };
+    const settings = settingsRes.rows[0] || {
+      restaurant_id: 'SHAHUJI_FOOD_JSR',
+      tax_percent: 0,
+    };
 
     let subtotal = 0;
     let discountAmount = 0;
@@ -219,7 +286,7 @@ app.post('/api/orders', publicOrderLimiter, async (req, res) => {
     );
 
     await client.query('COMMIT');
-    const savedOrder = insertRes.rows[0];
+    const savedOrder = mapPgOrder(insertRes.rows[0]);
     io.emit('order:created', savedOrder);
 
     return res.status(201).json({ order: savedOrder });
@@ -240,14 +307,168 @@ app.patch('/api/orders/:orderId/status', ownerNetworkGuard, async (req, res) => 
   if (!allowed.includes(status)) {
     return res.status(400).json({ error: 'Invalid order status.' });
   }
+  const updatedAt = Date.now();
   if (pool) {
     await pool.query('UPDATE orders SET status = $1, updated_at = NOW() WHERE id = $2', [
       status,
       orderId,
     ]);
+  } else {
+    const idx = localStore.orders.findIndex((o) => o.id === orderId);
+    if (idx !== -1) {
+      localStore.orders[idx] = { ...localStore.orders[idx], status, updatedAt };
+      writeLocalStore(localStore);
+    }
   }
-  io.emit('order:updated', { orderId, status });
-  return res.json({ ok: true, orderId, status });
+  io.emit('order:updated', { orderId, status, updatedAt });
+  return res.json({ ok: true, orderId, status, updatedAt });
+});
+
+// Sync Customer Assistance Requests
+app.get('/api/assistance', async (req, res) => {
+  const { tableId } = req.query;
+  if (pool) {
+    const query = tableId
+      ? 'SELECT * FROM assistance_requests WHERE table_id = $1 ORDER BY created_at DESC LIMIT 100'
+      : 'SELECT * FROM assistance_requests ORDER BY created_at DESC LIMIT 300';
+    const result = await pool.query(query, tableId ? [String(tableId)] : []);
+    return res.json(result.rows.map(mapPgAssistance));
+  }
+  const rows = tableId
+    ? localStore.assistanceRequests.filter((r) => r.tableId === String(tableId))
+    : localStore.assistanceRequests;
+  return res.json(rows);
+});
+
+app.post('/api/assistance', publicOrderLimiter, async (req, res) => {
+  const payload = req.body;
+  if (!payload || !payload.tableId || !payload.requestType) {
+    return res.status(400).json({ error: 'Invalid assistance request payload.' });
+  }
+
+  if (pool) {
+    const seqRes = await pool.query("SELECT nextval('request_seq') AS seq");
+    const reqId = payload.id || `SR${seqRes.rows[0].seq}`;
+    const insertRes = await pool.query(
+      `INSERT INTO assistance_requests (
+        id, restaurant_id, table_id, table_number, request_type, status, note
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7)
+      ON CONFLICT (id) DO NOTHING
+      RETURNING *`,
+      [
+        reqId,
+        payload.restaurantId || 'SHAHUJI_FOOD_JSR',
+        payload.tableId,
+        payload.tableNumber,
+        payload.requestType,
+        payload.status || 'Pending',
+        payload.note || null,
+      ]
+    );
+    const saved = insertRes.rows[0] ? mapPgAssistance(insertRes.rows[0]) : payload;
+    io.emit('assistance:created', saved);
+    return res.status(201).json({ request: saved });
+  }
+
+  const existing = localStore.assistanceRequests.find((r) => r.id === payload.id);
+  if (existing) {
+    return res.status(200).json({ request: existing, deduplicated: true });
+  }
+  const saved = {
+    ...payload,
+    id: payload.id || `SR${1001 + localStore.assistanceRequests.length}`,
+    status: payload.status || 'Pending',
+    createdAt: payload.createdAt || Date.now(),
+    updatedAt: payload.updatedAt || Date.now(),
+  };
+  localStore.assistanceRequests.unshift(saved);
+  writeLocalStore(localStore);
+  io.emit('assistance:created', saved);
+  return res.status(201).json({ request: saved });
+});
+
+app.patch('/api/assistance/:requestId/status', ownerNetworkGuard, async (req, res) => {
+  const { requestId } = req.params;
+  const { status } = req.body || {};
+  const allowed = ['Pending', 'Accepted', 'In Progress', 'Completed'];
+  if (!allowed.includes(status)) {
+    return res.status(400).json({ error: 'Invalid assistance status.' });
+  }
+  const updatedAt = Date.now();
+  if (pool) {
+    await pool.query(
+      'UPDATE assistance_requests SET status = $1, updated_at = NOW() WHERE id = $2',
+      [status, requestId]
+    );
+  } else {
+    const idx = localStore.assistanceRequests.findIndex((r) => r.id === requestId);
+    if (idx !== -1) {
+      localStore.assistanceRequests[idx] = {
+        ...localStore.assistanceRequests[idx],
+        status,
+        updatedAt,
+      };
+      writeLocalStore(localStore);
+    }
+  }
+  io.emit('assistance:updated', { requestId, status, updatedAt });
+  return res.json({ ok: true, requestId, status, updatedAt });
+});
+
+// Sync Tables across devices
+app.get('/api/tables', async (_req, res) => {
+  if (pool) {
+    const result = await pool.query('SELECT * FROM dining_tables ORDER BY table_number ASC');
+    return res.json(
+      result.rows.map((r) => ({
+        id: r.id,
+        tableNumber: r.table_number,
+        label: r.label,
+        capacity: r.capacity,
+        qrToken: r.qr_token,
+        active: r.active,
+        createdAt: new Date(r.created_at).getTime(),
+        updatedAt: new Date(r.updated_at).getTime(),
+      }))
+    );
+  }
+  return res.json(localStore.tables);
+});
+
+app.put('/api/tables/sync', ownerNetworkGuard, async (req, res) => {
+  const tables = Array.isArray(req.body?.tables) ? req.body.tables : [];
+  if (!pool) {
+    localStore.tables = tables;
+    writeLocalStore(localStore);
+  }
+  io.emit('tables:synced', tables);
+  return res.json({ ok: true, count: tables.length });
+});
+
+app.get('/api/tables/validate/:qrToken', async (req, res) => {
+  const { qrToken } = req.params;
+  if (pool) {
+    const result = await pool.query(
+      'SELECT id, table_number, label, capacity, qr_token, active FROM dining_tables WHERE qr_token = $1 LIMIT 1',
+      [qrToken]
+    );
+    if (!result.rows.length) {
+      return res.status(404).json({ error: 'Invalid table QR identifier.' });
+    }
+    const table = result.rows[0];
+    if (!table.active) {
+      return res.status(403).json({ error: `Table ${table.table_number} is currently inactive.` });
+    }
+    return res.json(table);
+  }
+  const table = localStore.tables.find((t) => t.qrToken === qrToken);
+  if (!table) {
+    return res.status(404).json({ error: 'Invalid table QR identifier.' });
+  }
+  if (!table.active) {
+    return res.status(403).json({ error: `Table ${table.tableNumber} is currently inactive.` });
+  }
+  return res.json(table);
 });
 
 // Automatic WhatsApp Cloud API notification endpoint
@@ -298,11 +519,23 @@ app.post('/api/notifications/whatsapp', publicOrderLimiter, async (req, res) => 
   return res.json(result);
 });
 
+// Serve built frontend if dist/ exists (single-command LAN self-hosting)
+const distDir = path.resolve(__dirname, '..', 'dist');
+if (fs.existsSync(distDir)) {
+  app.use(express.static(distDir));
+  app.get('*', (req, res, next) => {
+    if (req.path.startsWith('/api') || req.path.startsWith('/socket.io')) {
+      return next();
+    }
+    return res.sendFile(path.join(distDir, 'index.html'));
+  });
+}
+
 io.on('connection', (socket) => {
   socket.emit('connected', { restaurant: 'SHAHUJI FOOD' });
 });
 
-server.listen(PORT, () => {
-  console.log(`SHAHUJI FOOD self-hosted server listening on http://localhost:${PORT}`);
+server.listen(PORT, '0.0.0.0', () => {
+  console.log(`SHAHUJI FOOD self-hosted server listening on http://0.0.0.0:${PORT}`);
   console.log(`Fixed WhatsApp recipient: ${FIXED_WHATSAPP_RECIPIENT}`);
 });

@@ -1,6 +1,7 @@
 import { FIXED_WHATSAPP_NUMBER } from '../data/shahujiMenuSeed';
 import { db } from '../db/shahujiDb';
 import { AssistanceRequest, NotificationLog, Order } from '../types/restaurant';
+import { apiUrl } from './backendSync';
 
 function formatTime12h(timestamp: number): string {
   return new Date(timestamp).toLocaleTimeString('en-IN', {
@@ -82,7 +83,7 @@ export async function checkBackendWhatsAppActive(): Promise<boolean> {
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 1500);
-    const res = await fetch('/api/health', { signal: controller.signal });
+    const res = await fetch(apiUrl('/api/health'), { signal: controller.signal });
     clearTimeout(timer);
     if (!res.ok) return false;
     const data = await res.json().catch(() => ({}));
@@ -102,7 +103,7 @@ async function dispatchToBackendWhatsApp(payload: {
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 3500);
-    const res = await fetch('/api/notifications/whatsapp', {
+    const res = await fetch(apiUrl('/api/notifications/whatsapp'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),

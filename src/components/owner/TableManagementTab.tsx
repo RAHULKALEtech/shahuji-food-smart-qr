@@ -3,6 +3,7 @@ import { CheckCircle2, Plus, Power, Trash2, Users } from 'lucide-react';
 import { db } from '../../db/shahujiDb';
 import { generateQrToken } from '../../data/shahujiMenuSeed';
 import { broadcastSyncEvent } from '../../services/realtimeSync';
+import { pushTablesToBackend } from '../../services/backendSync';
 import { DiningTable } from '../../types/restaurant';
 
 interface TableManagementTabProps {
@@ -56,6 +57,7 @@ export const TableManagementTab: React.FC<TableManagementTabProps> = ({
     };
 
     await db.diningTables.put(newTable);
+    pushTablesToBackend();
     broadcastSyncEvent({ type: 'TABLES_UPDATED' });
     setTableNumber('');
     setLabel('');
@@ -68,6 +70,7 @@ export const TableManagementTab: React.FC<TableManagementTabProps> = ({
       active: !table.active,
       updatedAt: Date.now(),
     });
+    pushTablesToBackend();
     broadcastSyncEvent({ type: 'TABLES_UPDATED' });
   };
 
@@ -80,6 +83,7 @@ export const TableManagementTab: React.FC<TableManagementTabProps> = ({
       return;
     }
     await db.diningTables.delete(table.id);
+    pushTablesToBackend();
     broadcastSyncEvent({ type: 'TABLES_UPDATED' });
   };
 

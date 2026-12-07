@@ -10,6 +10,7 @@ import {
   OrderItem,
   OrderStatus,
 } from '../types/restaurant';
+import { apiUrl } from './backendSync';
 import { broadcastSyncEvent } from './realtimeSync';
 import {
   triggerAssistanceWhatsAppNotification,
@@ -132,13 +133,19 @@ export async function validateAndPlaceOrder(
 
   await db.orders.put(order);
 
-  // Also sync to self-hosted backend if running (non-blocking for prototype reliability)
+  // Sync to self-hosted backend if running (non-blocking for prototype reliability)
   try {
-    fetch('/api/orders', {
+    const res = await fetch(apiUrl('/api/orders'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(order),
-    }).catch(() => {});
+    });
+    if (res.ok) {
+      const data = await res.json().catch(() => null);
+      if (data?.order?.id) {
+        await db.orders.put(data.order);
+      }
+    }
   } catch {
     // Prototype mode works offline with IndexedDB
   }
@@ -156,6 +163,15 @@ export async function updateOrderStatus(orderId: string, status: OrderStatus): P
     status,
     updatedAt: Date.now(),
   });
+  try {
+    fetch(apiUrl(`/api/orders/${encodeURIComponent(orderId)}/status`), {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status }),
+    }).catch(() => {});
+  } catch {
+    // Offline fallback
+  }
   broadcastSyncEvent({ type: 'ORDER_UPDATED', orderId });
 }
 
@@ -215,6 +231,15 @@ export async function submitAssistanceRequest(params: {
   };
 
   await db.assistanceRequests.put(request);
+  try {
+    fetch(apiUrl('/api/assistance'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(request),
+    }).catch(() => {});
+  } catch {
+    // Offline fallback
+  }
   const notification = await triggerAssistanceWhatsAppNotification(request);
   broadcastSyncEvent({ type: 'ASSISTANCE_CREATED', requestId: request.id });
 
@@ -231,5 +256,14 @@ export async function updateAssistanceStatus(
     status,
     updatedAt: Date.now(),
   });
+  try {
+    fetch(apiUrl(`/api/assistance/${encodeURIComponent(requestId)}/status`), {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status }),
+    }).catch(() => {});
+  } catch {
+    // Offline fallback
+  }
   broadcastSyncEvent({ type: 'ASSISTANCE_UPDATED', requestId });
 }

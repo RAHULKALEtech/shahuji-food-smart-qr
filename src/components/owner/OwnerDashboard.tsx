@@ -20,6 +20,7 @@ import {
 import { db } from '../../db/shahujiDb';
 import { DEFAULT_SETTINGS } from '../../data/shahujiMenuSeed';
 import { playAlertChime, subscribeSyncEvents } from '../../services/realtimeSync';
+import { useBackendSyncState } from '../../services/backendSync';
 import { BrandLogo } from '../common/BrandLogo';
 import { OverviewTab } from './OverviewTab';
 import { MenuManagementTab } from './MenuManagementTab';
@@ -56,6 +57,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<OwnerTabId>('overview');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const syncState = useBackendSyncState();
 
   const settings =
     useLiveQuery(() => db.settings.get('primary'), [], DEFAULT_SETTINGS) ??
@@ -251,6 +253,25 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <span
+              title={
+                syncState === 'connected'
+                  ? 'Connected to self-hosted backend for phone-to-laptop live sync'
+                  : 'Browser-only mode: orders on another phone need the self-hosted server running'
+              }
+              className={`hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border ${
+                syncState === 'connected'
+                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                  : 'bg-amber-50 text-amber-900 border-amber-200'
+              }`}
+            >
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  syncState === 'connected' ? 'bg-emerald-600' : 'bg-amber-500'
+                }`}
+              />
+              {syncState === 'connected' ? 'Multi-Device Live' : 'Single-Device Mode'}
+            </span>
             {liveOrdersCount > 0 && (
               <button
                 type="button"

@@ -13,6 +13,7 @@ build/
 server/.env
 server/.env.*
 !server/.env.example
+server/local-store.json
 
 # Logs & OS files
 *.log

@@ -15,6 +15,7 @@ import {
   getTableQrUrl,
 } from '../../services/qrAndPdf';
 import { broadcastSyncEvent } from '../../services/realtimeSync';
+import { pushTablesToBackend } from '../../services/backendSync';
 import { DiningTable, RestaurantSettings } from '../../types/restaurant';
 
 interface QrManagementTabProps {
@@ -154,6 +155,7 @@ export const QrManagementTab: React.FC<QrManagementTabProps> = ({
       qrToken: generateQrToken(table.tableNumber),
       updatedAt: Date.now(),
     });
+    pushTablesToBackend();
     broadcastSyncEvent({ type: 'TABLES_UPDATED' });
   };
 

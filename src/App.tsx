@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { ensureDatabaseSeeded } from './db/shahujiDb';
+import { initBackendSync } from './services/backendSync';
 import { CustomerView } from './components/customer/CustomerView';
 import { OwnerDashboard } from './components/owner/OwnerDashboard';
 import { OwnerPasswordGate } from './components/owner/OwnerPasswordGate';
@@ -35,7 +36,10 @@ export function App() {
 
   useEffect(() => {
     ensureDatabaseSeeded()
-      .then(() => setDbReady(true))
+      .then(() => {
+        setDbReady(true);
+        initBackendSync();
+      })
       .catch((err) => {
         setDbError(
           err instanceof Error
