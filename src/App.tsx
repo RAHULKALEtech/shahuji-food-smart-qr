@@ -10,17 +10,21 @@ function parseRouteFromLocation(): {
   qrToken: string | null;
 } {
   if (typeof window === 'undefined') {
-    return { interfaceMode: 'customer', qrToken: null };
+    return { interfaceMode: 'owner', qrToken: null };
   }
   const url = new URL(window.location.href);
-  const viewParam = url.searchParams.get('view');
   const qrParam = url.searchParams.get('qr');
-  const isOwnerPath =
-    url.pathname.toLowerCase().startsWith('/owner') || viewParam === 'owner';
+
+  if (qrParam && qrParam.trim()) {
+    return {
+      interfaceMode: 'customer',
+      qrToken: qrParam.trim(),
+    };
+  }
 
   return {
-    interfaceMode: isOwnerPath ? 'owner' : 'customer',
-    qrToken: qrParam ? qrParam.trim() : null,
+    interfaceMode: 'owner',
+    qrToken: null,
   };
 }
 
@@ -89,10 +93,9 @@ export function App() {
 
   if (route.interfaceMode === 'owner') {
     return (
-      <OwnerPasswordGate onBackToMenu={() => navigateToCustomer()}>
+      <OwnerPasswordGate>
         {(lockDashboard) => (
           <OwnerDashboard
-            onSwitchToCustomer={() => navigateToCustomer()}
             onSimulateScanQr={(qrToken) => navigateToCustomer(qrToken)}
             onLockDashboard={lockDashboard}
           />

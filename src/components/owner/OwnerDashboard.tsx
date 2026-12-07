@@ -33,7 +33,6 @@ import { SettingsTab } from './SettingsTab';
 import { BackupRestoreTab } from './BackupRestoreTab';
 
 interface OwnerDashboardProps {
-  onSwitchToCustomer: () => void;
   onSimulateScanQr: (qrToken: string) => void;
   onLockDashboard: () => void;
 }
@@ -52,7 +51,6 @@ export type OwnerTabId =
   | 'backup';
 
 export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
-  onSwitchToCustomer,
   onSimulateScanQr,
   onLockDashboard,
 }) => {
@@ -118,6 +116,8 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
     setMobileNavOpen(false);
   };
 
+  const firstActiveTable = tables.find((t) => t.active);
+
   const SidebarContent = (
     <div className="flex flex-col h-full bg-forest-900 text-cream-100">
       <div className="p-4 border-b border-forest-800 flex items-center justify-between gap-2">
@@ -180,11 +180,19 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
       <div className="p-3 border-t border-forest-800 space-y-2">
         <button
           type="button"
-          onClick={onSwitchToCustomer}
+          onClick={() => {
+            if (firstActiveTable) {
+              onSimulateScanQr(firstActiveTable.qrToken);
+            } else {
+              selectTab('qr');
+            }
+          }}
           className="w-full py-2.5 px-3 rounded-xl bg-forest-800 hover:bg-forest-700 text-cream-100 text-xs font-bold flex items-center justify-center gap-2 transition-colors"
         >
           <ExternalLink className="w-4 h-4 text-gold" />
-          Open Customer Menu
+          {firstActiveTable
+            ? `Preview QR (Table ${firstActiveTable.tableNumber})`
+            : 'Create & Preview Table QR'}
         </button>
         <button
           type="button"
@@ -263,10 +271,16 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
             </button>
             <button
               type="button"
-              onClick={onSwitchToCustomer}
+              onClick={() => {
+                if (firstActiveTable) {
+                  onSimulateScanQr(firstActiveTable.qrToken);
+                } else {
+                  setActiveTab('qr');
+                }
+              }}
               className="lg:hidden px-3 py-1.5 rounded-xl bg-forest-800 text-cream-100 text-xs font-bold"
             >
-              Customer View
+              Preview QR
             </button>
           </div>
         </header>

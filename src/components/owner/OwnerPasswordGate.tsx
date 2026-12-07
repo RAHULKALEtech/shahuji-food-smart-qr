@@ -7,12 +7,10 @@ export const OWNER_SESSION_KEY = 'shahuji_owner_unlocked_v1';
 
 interface OwnerPasswordGateProps {
   children: (lockDashboard: () => void) => React.ReactNode;
-  onBackToMenu: () => void;
 }
 
 export const OwnerPasswordGate: React.FC<OwnerPasswordGateProps> = ({
   children,
-  onBackToMenu,
 }) => {
   const [unlocked, setUnlocked] = useState<boolean>(() => {
     try {
@@ -127,13 +125,9 @@ export const OwnerPasswordGate: React.FC<OwnerPasswordGateProps> = ({
             Unlock Owner Dashboard
           </button>
 
-          <button
-            type="button"
-            onClick={onBackToMenu}
-            className="w-full py-2.5 px-4 rounded-xl border border-forest-200 text-forest-800 hover:bg-forest-50 font-semibold text-xs transition-all"
-          >
-            Return to Customer Menu
-          </button>
+          <p className="text-center text-[11px] text-charcoal-light pt-1">
+            Customers access the menu by scanning a table QR code generated inside this dashboard.
+          </p>
         </form>
       </div>
     </div>

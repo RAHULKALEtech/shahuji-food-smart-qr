@@ -265,16 +265,9 @@ export const CustomerView: React.FC<CustomerViewProps> = ({
                     Invalid Table QR Code
                   </h2>
                   <p className="text-sm text-charcoal-muted">
-                    This QR identifier (<code className="font-mono text-xs bg-cream-200 px-1.5 py-0.5 rounded">{qrTokenFromUrl}</code>) was not recognized. Please scan the official QR card placed on your table.
+                    This QR identifier (<code className="font-mono text-xs bg-cream-200 px-1.5 py-0.5 rounded">{qrTokenFromUrl}</code>) was not recognized. Please scan the official QR card placed on your table at SHAHUJI FOOD.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => onSelectQrToken('')}
-                  className="w-full py-3 rounded-xl border border-forest-300 text-forest-800 font-bold text-sm hover:bg-forest-50"
-                >
-                  Browse Menu Without Table
-                </button>
               </>
             ) : isInactive && matchedTable ? (
               <>
@@ -289,13 +282,6 @@ export const CustomerView: React.FC<CustomerViewProps> = ({
                     This table QR code is currently deactivated and cannot accept orders. Please speak with our staff or scan an active table QR.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => onSelectQrToken('')}
-                  className="w-full py-3 rounded-xl border border-forest-300 text-forest-800 font-bold text-sm hover:bg-forest-50"
-                >
-                  Return to Restaurant Homepage
-                </button>
               </>
             ) : matchedTable ? (
               <>
